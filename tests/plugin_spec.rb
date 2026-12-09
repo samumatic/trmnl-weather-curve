@@ -48,7 +48,7 @@ RSpec.describe 'Weather Curve (DWD)' do
     end
   end
 
-  # French labels are the longest ("100 % de risque de pluie"): every view and orientation still fits.
+  # French labels are the longest ("100 % de risque de précip."): every view and orientation still fits.
   describe 'in French' do
     let(:custom_fields) { { 'lat_lon' => '52.5200,13.4050', 'language' => 'fr', 'show_uv' => 'true' } }
 
@@ -293,7 +293,7 @@ RSpec.describe 'Weather Curve (DWD)' do
       it "draws the #{view} view without rain" do
         screen = trmnl.render(view:, device: 'og_plus', mocks:, custom_fields:)
         expect(screen).to have_no_problems.and(have_no_leaked_text).and(have_no_overlapping_text)
-        expect(screen.text).not_to match(/REGEN|RAIN|PLUIE|chance of rain|null/i)
+        expect(screen.text).not_to match(/REGEN|RAIN|PRECIP|PRÉCIP|PLUIE|chance of|null/i)
       end
     end
 
