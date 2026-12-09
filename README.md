@@ -1,6 +1,6 @@
 # <img src="docs/icon.svg" alt="Weather Curve icon" width="40" align="right"> Weather Curve
 
-A 7-day weather forecast for [TRMNL](https://trmnl.com) e-paper displays: one temperature curve for daily highs and lows, a weather icon per day, and the chance of rain as an area along the bottom.
+A 7-day weather forecast for [TRMNL](https://trmnl.com) e-paper displays: one temperature curve for daily highs and lows, a weather icon per day, and the chance of precipitation as an area along the bottom.
 
 **[Install on TRMNL](https://trmnl.com/recipes/weather-curve-500572)**
 
@@ -16,7 +16,7 @@ A 7-day weather forecast for [TRMNL](https://trmnl.com) e-paper displays: one te
 
 ## Features
 
-- 7-day temperature curve with daily highs and lows, weather icons and chance of rain
+- 7-day temperature curve with daily highs and lows, weather icons and chance of precipitation
 - Current temperature, today's high/low/rain and an outlook for tomorrow
 - German, English or French labels (or follow the TRMNL account language)
 - Celsius or Fahrenheit (Fahrenheit also switches to a 12-hour clock)

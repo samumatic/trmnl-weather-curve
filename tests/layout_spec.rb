@@ -13,7 +13,7 @@ RSpec.describe 'Weather Curve layout' do
     { 'https://api.brightsky.dev/*' => { json: fixture('brightsky.json') }, 'https://api.open-meteo.com/*' => forecast }
   end
 
-  # French, the longest labels ("100 % de risque de pluie"), with the UV index and a long place name.
+  # French, the longest labels ("100 % de risque de précip."), with the UV index and a long place name.
   def long_french = { mocks:, custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => 'fr', 'show_uv' => 'true',
                                                'location_name' => 'Saint-Rémy-de-Provence, Bouches-du-Rhône' } }
   # Fahrenheit and 12-hour times from Open-Meteo, with the UV index and a long place name.
