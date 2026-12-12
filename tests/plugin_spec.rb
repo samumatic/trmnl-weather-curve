@@ -117,6 +117,38 @@ RSpec.describe 'Weather Curve (DWD)' do
     end
   end
 
+  # The weather service fails: the screen names it, so the plugin is not blamed. Open-Meteo's usual failure is 429,
+  # because every TRMNL device shares its rate limit; the body can be JSON, plain text or nothing.
+  describe 'no forecast' do
+    let(:busy) { { status: 429, json: { 'error' => true, 'reason' => 'Minutely API request limit exceeded' } } }
+    let(:new_york) { { 'lat_lon' => '40.7128,-74.0060' } }
+
+    it 'names the source that was asked' do
+      { new_york => 'open-meteo', { 'lat_lon' => '52.5200,13.4050' } => 'dwd',
+        { 'lat_lon' => '52.5200,13.4050', 'data_source' => 'open-meteo' } => 'open-meteo' }.each do |fields, source|
+        data = trmnl.transform(mocks: { '*' => busy }, custom_fields: fields).data
+        expect([data['days'], data['source']]).to eq([[], source])
+      end
+    end
+
+    %w[full half_horizontal half_vertical quadrant].each do |view|
+      it "says Open-Meteo is busy in the #{view} view, with where to report a problem" do
+        screen = trmnl.render(view:, device: 'og_plus', mocks: { '*' => busy }, custom_fields: new_york)
+        expect(screen).to have_no_problems.and(have_no_leaked_text).and(have_no_overlapping_text)
+        expect(screen.text).to include('Open-Meteo is busy', 'github.com/samumatic/trmnl-weather-curve')
+      end
+    end
+
+    it 'names the DWD when Bright Sky is down, in every language' do
+      { 'en' => 'No forecast from Bright Sky (DWD)', 'de' => 'Keine Vorhersage von Bright Sky (DWD)',
+        'fr' => 'Aucune prévision de Bright Sky (DWD)' }.each do |language, title|
+        screen = trmnl.render(view: 'full', device: 'og_plus', mocks: { '*' => { status: 503, body: '' } },
+                              custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => language })
+        expect(screen.text).to include(title)
+      end
+    end
+  end
+
   # Optional UV index (show_uv): Open-Meteo only, so in Europe it is a second, small request.
   describe 'UV index' do
     let(:open_meteo_uv) { fixture('open-meteo-with-uv.json') } # the New York forecast plus daily=uv_index_max

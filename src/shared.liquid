@@ -6,26 +6,41 @@
   {% if dwd_locale == "de" or dwd_locale == "fr" %}{% assign dwd_lang = dwd_locale %}{% else %}{% assign dwd_lang = "en" %}{% endif %}
 {% endif %}
 
-{% comment %} No forecast (API down or empty): a sleeping cloud and one of three lines, changing daily. {% endcomment %}
-{% assign dwd_joke = "now" | date: "%j" | plus: 0 | modulo: 3 %}
+{% comment %} No forecast: names the weather service that did not answer (source), so nobody blames the plugin.
+  Open-Meteo is shared by every TRMNL device, so its usual failure is a rate limit (429). {% endcomment %}
+{% case source %}
+  {% when "open-meteo" %}{% assign dwd_provider = "Open-Meteo" %}
+  {% when "dwd" %}{% assign dwd_provider = "Bright Sky (DWD)" %}
+  {% else %}{% assign dwd_provider = "" %}
+{% endcase %}
+{% assign dwd_repo = "github.com/samumatic/trmnl-weather-curve" %}
 {% if dwd_lang == "de" %}
-  {% case dwd_joke %}
-    {% when 0 %}{% assign dwd_empty_title = "Die Vorhersage hält ein Nickerchen" %}{% assign dwd_empty_text = "Der Wetterdienst antwortet gerade nicht. Bis die Vorhersage aufwacht, hilft ein Blick aus dem Fenster." %}
-    {% when 1 %}{% assign dwd_empty_title = "Wetter nicht gefunden" %}{% assign dwd_empty_text = "Draußen ist es trotzdem. Beim nächsten Aktualisieren versuchen wir es wieder." %}
-    {% else %}{% assign dwd_empty_title = "Wolken in der Leitung" %}{% assign dwd_empty_text = "Diesmal kam keine Vorhersage durch. Nächster Versuch beim nächsten Aktualisieren." %}
-  {% endcase %}
+  {% if source == "open-meteo" %}
+    {% assign dwd_empty_title = "Open-Meteo ist überlastet" %}
+    {% assign dwd_empty_text = "Zu viele Anfragen von TRMNL-Geräten oder eine Störung. Nächster Versuch beim nächsten Aktualisieren." %}
+  {% else %}
+    {% if dwd_provider == "" %}{% assign dwd_empty_title = "Keine Vorhersage vom Wetterdienst" %}{% else %}{% assign dwd_empty_title = "Keine Vorhersage von " | append: dwd_provider %}{% endif %}
+    {% assign dwd_empty_text = "Der Wetterdienst ist gestört oder antwortet nicht. Nächster Versuch beim nächsten Aktualisieren." %}
+  {% endif %}
+  {% assign dwd_empty_report = "Fehler melden: " %}
 {% elsif dwd_lang == "fr" %}
-  {% case dwd_joke %}
-    {% when 0 %}{% assign dwd_empty_title = "La météo fait la sieste" %}{% assign dwd_empty_text = "Le service météo ne répond pas pour l’instant. En attendant son réveil, la fenêtre fait aussi l’affaire." %}
-    {% when 1 %}{% assign dwd_empty_title = "Météo introuvable" %}{% assign dwd_empty_text = "Elle est pourtant toujours dehors. On réessaie à la prochaine actualisation." %}
-    {% else %}{% assign dwd_empty_title = "Des nuages dans le câble" %}{% assign dwd_empty_text = "Aucune prévision n’est passée cette fois. Nouvel essai à la prochaine actualisation." %}
-  {% endcase %}
+  {% if source == "open-meteo" %}
+    {% assign dwd_empty_title = "Open-Meteo est surchargé" %}
+    {% assign dwd_empty_text = "Trop de requêtes d’appareils TRMNL ou une panne. Nouvel essai à la prochaine actualisation." %}
+  {% else %}
+    {% if dwd_provider == "" %}{% assign dwd_empty_title = "Aucune prévision du service météo" %}{% else %}{% assign dwd_empty_title = "Aucune prévision de " | append: dwd_provider %}{% endif %}
+    {% assign dwd_empty_text = "Le service météo est en panne ou ne répond pas. Nouvel essai à la prochaine actualisation." %}
+  {% endif %}
+  {% assign dwd_empty_report = "Signaler un problème : " %}
 {% else %}
-  {% case dwd_joke %}
-    {% when 0 %}{% assign dwd_empty_title = "The forecast is taking a nap" %}{% assign dwd_empty_text = "The weather service isn’t answering right now. Until it wakes up, the window works too." %}
-    {% when 1 %}{% assign dwd_empty_title = "Weather not found" %}{% assign dwd_empty_text = "It’s still out there, though. We’ll try again at the next refresh." %}
-    {% else %}{% assign dwd_empty_title = "Clouds in the cable" %}{% assign dwd_empty_text = "No forecast came through this time. Next try at the next refresh." %}
-  {% endcase %}
+  {% if source == "open-meteo" %}
+    {% assign dwd_empty_title = "Open-Meteo is busy" %}
+    {% assign dwd_empty_text = "Too many requests from TRMNL devices, or an outage. Next try at the next refresh." %}
+  {% else %}
+    {% if dwd_provider == "" %}{% assign dwd_empty_title = "No forecast from the weather service" %}{% else %}{% assign dwd_empty_title = "No forecast from " | append: dwd_provider %}{% endif %}
+    {% assign dwd_empty_text = "The weather service is down or not answering. Next try at the next refresh." %}
+  {% endif %}
+  {% assign dwd_empty_report = "Report a problem: " %}
 {% endif %}
 {% capture dwd_empty %}
   <div class="layout layout--col layout--center gap dwd-empty">
@@ -36,6 +51,7 @@
     </svg>
     <span class="title text--center lg:title--large">{{ dwd_empty_title }}</span>
     <p class="description text--center lg:description--large" data-clamp="3">{{ dwd_empty_text }}</p>
+    <span class="label label--small text--center">{{ dwd_empty_report }}{{ dwd_repo }}</span>
   </div>
 {% endcapture %}
 <style>

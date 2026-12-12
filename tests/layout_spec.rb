@@ -23,7 +23,11 @@ RSpec.describe 'Weather Curve layout' do
   def no_forecast = { mocks: { '*' => { status: 500, body: '' } },
                       custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => 'de' } }
 
+  # Open-Meteo rate-limited (429): its longest text, in French.
+  def open_meteo_busy = { mocks: { '*' => { status: 429, body: '{"error":true,"reason":"Daily API request limit exceeded"}' } },
+                          custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'language' => 'fr' } }
+
   it_behaves_like 'a layout that holds up',
                   'long French labels' => :long_french, 'Fahrenheit and 12-hour times' => :fahrenheit,
-                  'no forecast' => :no_forecast
+                  'no forecast' => :no_forecast, 'Open-Meteo busy' => :open_meteo_busy
 end

@@ -8,6 +8,8 @@ With the optional UV index, TRMNL wraps several polling URLs as {IDX_0: forecast
 single URL arrives unwrapped. UV is read from any response with {daily: {time: [...], uv_index_max: [...]}}.
 Output: the same for both. Language- and unit-neutral data (°C, unrounded; weekday as 0 = Monday);
 the views translate labels and convert units. A day without any rain data has rain: None.
+No forecast (the source failed, e.g. Open-Meteo's 429 when too many TRMNL devices ask): no days, and source names
+the source the polling URL asked, from the settings, so the views can say who is not answering.
 """
 from collections import Counter
 from datetime import datetime, timezone
@@ -130,7 +132,23 @@ def uv_by_date(*responses):
     return uv
 
 
+def asked_source(input):
+    """The source the polling URL asks, by the same rule; "" when the settings are not in the input."""
+    fields = ((input.get("trmnl") or {}).get("plugin_settings") or {}).get("custom_fields_values")
+    if not isinstance(fields, dict):
+        return ""
+    source = str(fields.get("data_source") or "auto").lower()
+    if source in ("dwd", "open-meteo"):
+        return source
+    try:
+        lat, lon = (float(v) for v in str(fields.get("lat_lon") or "").split(","))
+    except ValueError:
+        return ""
+    return "dwd" if 34 <= lat <= 72 and -11 <= lon <= 26 else "open-meteo"
+
+
 def run(input):
+    raw = input
     uv = {}
     if "IDX_0" in input:
         uv = uv_by_date(*(input[k] for k in sorted(input) if k.startswith("IDX_")))
@@ -143,6 +161,8 @@ def run(input):
     else:
         source = "dwd"
         rows, now, station = rows_brightsky(input)
+    if not rows:
+        source = asked_source(raw)
 
     by_date = {}
     for w in rows:
