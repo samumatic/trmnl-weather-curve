@@ -6,8 +6,9 @@
   {% if dwd_locale == "de" or dwd_locale == "fr" %}{% assign dwd_lang = dwd_locale %}{% else %}{% assign dwd_lang = "en" %}{% endif %}
 {% endif %}
 
-{% comment %} No forecast: names the weather service that did not answer (source), so nobody blames the plugin.
-  Open-Meteo is shared by every TRMNL device, so its usual failure is a rate limit (429). {% endcomment %}
+{% comment %} No forecast (the polled service and the MET Norway backup both failed): names the service that did not
+  answer (source), so nobody blames the plugin. Open-Meteo is shared by every TRMNL device, so its usual failure is a
+  rate limit (429); Bright Sky's is a place with no DWD station near it (reason "no-station"). {% endcomment %}
 {% case source %}
   {% when "open-meteo" %}{% assign dwd_provider = "Open-Meteo" %}
   {% when "dwd" %}{% assign dwd_provider = "Bright Sky (DWD)" %}
@@ -15,7 +16,10 @@
 {% endcase %}
 {% assign dwd_repo = "github.com/samumatic/trmnl-weather-curve" %}
 {% if dwd_lang == "de" %}
-  {% if source == "open-meteo" %}
+  {% if reason == "no-station" %}
+    {% assign dwd_empty_title = "Keine DWD-Station in der Nähe" %}
+    {% assign dwd_empty_text = 'Stelle "Data source" auf Open-Meteo.' %}
+  {% elsif source == "open-meteo" %}
     {% assign dwd_empty_title = "Open-Meteo ist überlastet" %}
     {% assign dwd_empty_text = "Zu viele Anfragen von TRMNL-Geräten oder eine Störung. Nächster Versuch beim nächsten Aktualisieren." %}
   {% else %}
@@ -24,7 +28,10 @@
   {% endif %}
   {% assign dwd_empty_report = "Fehler melden: " %}
 {% elsif dwd_lang == "fr" %}
-  {% if source == "open-meteo" %}
+  {% if reason == "no-station" %}
+    {% assign dwd_empty_title = "Aucune station DWD à proximité" %}
+    {% assign dwd_empty_text = "Choisissez Open-Meteo pour « Data source »." %}
+  {% elsif source == "open-meteo" %}
     {% assign dwd_empty_title = "Open-Meteo est surchargé" %}
     {% assign dwd_empty_text = "Trop de requêtes d’appareils TRMNL ou une panne. Nouvel essai à la prochaine actualisation." %}
   {% else %}
@@ -33,7 +40,10 @@
   {% endif %}
   {% assign dwd_empty_report = "Signaler un problème : " %}
 {% else %}
-  {% if source == "open-meteo" %}
+  {% if reason == "no-station" %}
+    {% assign dwd_empty_title = "No DWD station near you" %}
+    {% assign dwd_empty_text = 'Set "Data source" to Open-Meteo.' %}
+  {% elsif source == "open-meteo" %}
     {% assign dwd_empty_title = "Open-Meteo is busy" %}
     {% assign dwd_empty_text = "Too many requests from TRMNL devices, or an outage. Next try at the next refresh." %}
   {% else %}
@@ -191,15 +201,17 @@
       var hm = (D.updated || '').substr(11, 5), h = parseInt(hm, 10);
       var clock = !hm ? '' : !C.fahrenheit ? hm : ((h % 12) || 12) + hm.substr(2) + (h < 12 ? ' AM' : ' PM');
       var first = D.days[0];
+      var credit = { 'open-meteo': 'Open-Meteo', 'met-norway': 'MET Norway' }[D.source] || '';
       V = {
         t: t,
         days: D.days.map(function (d) {
           return { label: t.days[d.weekday], high: temp(d.high), low: temp(d.low), rain: d.rain, icon: d.icon, uv: d.uv };
         }),
         now: { temp: temp(D.now.temp), icon: D.now.icon, text: t.cond[D.now.icon] || '' },
-        station: C.name || D.station || (D.source === 'open-meteo' ? 'Open-Meteo' : ''),
-        // Short data credit for Open-Meteo (CC BY 4.0): in the station slot when no name is set, else with the footer.
-        credit: D.source === 'open-meteo' && (C.name || D.station) ? 'Open-Meteo' : '',
+        station: C.name || D.station || credit,
+        // Short data credit for Open-Meteo or MET Norway (CC BY 4.0): in the station slot when no name is set,
+        // else with the footer.
+        credit: credit && (C.name || D.station) ? credit : '',
         dateLong: first ? t.dateLong(first) : '',
         dateShort: first ? t.dateShort(first) : '',
         updated: t.updated + ' ' + clock,

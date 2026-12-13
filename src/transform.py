@@ -8,13 +8,31 @@ With the optional UV index, TRMNL wraps several polling URLs as {IDX_0: forecast
 single URL arrives unwrapped. UV is read from any response with {daily: {time: [...], uv_index_max: [...]}}.
 Output: the same for both. Language- and unit-neutral data (°C, unrounded; weekday as 0 = Monday);
 the views translate labels and convert units. A day without any rain data has rain: None.
-No forecast (the source failed, e.g. Open-Meteo's 429 when too many TRMNL devices ask): no days, and source names
-the source the polling URL asked, from the settings, so the views can say who is not answering.
+When the polled source fails (e.g. Open-Meteo's 429 when too many TRMNL devices ask, or Bright Sky's 404 when no
+DWD station is near), the transform asks MET Norway itself (source "met-norway"). MET Norway limits each app, not
+each IP address, so it still answers TRMNL's shared servers; outside the Nordics it has no chance of rain (rain: None).
+If MET Norway fails too, the last forecast is shown again while it is under 12 hours old.
+No forecast at all: no days, and source names the source the polling URL asked, from the settings, so the views can
+say who is not answering; reason "no-station" when Bright Sky has no station near the location.
 """
+import json
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from urllib.request import Request, urlopen
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
 
 DAYS = 7
+# MET Norway's terms: name the app in the User-Agent, at most 4 decimals in the coordinates.
+MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=%.4f&lon=%.4f"
+MET_AGENT = "trmnl-weather-curve/1.0 github.com/samumatic/trmnl-weather-curve"
+# TRMNL stops a transform after 5 seconds.
+MET_TIMEOUT = 3
+# The last forecast is shown again for this long after its update time.
+LAST_GOOD_FOR = timedelta(hours=12)
 # Daytime hours used to pick a day's icon.
 DAY_HOURS = range(7, 20)
 # WMO weather code (Open-Meteo) -> Bright Sky icon name.
@@ -29,6 +47,16 @@ WMO_ICONS = {
 }
 # Icons that win over the most common one when they occur for 2+ daytime hours.
 SEVERE = ["thunderstorm", "hail", "snow", "sleet"]
+
+
+def met_icon(symbol, is_day):
+    """MET Norway symbol code (e.g. "lightrainshowers_day") -> Bright Sky icon name."""
+    base = (symbol or "").split("_")[0]
+    for part, icon in (("thunder", "thunderstorm"), ("sleet", "sleet"), ("snow", "snow"), ("rain", "rain"),
+                       ("fog", "fog"), ("clearsky", "clear"), ("fair", "clear"), ("partlycloudy", "partly-cloudy")):
+        if part in base:
+            return icon + ("-day" if is_day else "-night") if icon in ("clear", "partly-cloudy") else icon
+    return "cloudy"
 
 
 def day_icon(hours):
@@ -132,19 +160,122 @@ def uv_by_date(*responses):
     return uv
 
 
+def settings(input):
+    fields = ((input.get("trmnl") or {}).get("plugin_settings") or {}).get("custom_fields_values")
+    return fields if isinstance(fields, dict) else {}
+
+
+def location(input):
+    """(lat, lon) from the settings, or None."""
+    try:
+        lat, lon = (float(v) for v in str(settings(input).get("lat_lon") or "").split(","))
+    except ValueError:
+        return None
+    return lat, lon
+
+
+def user_zone(input):
+    """The user's time zone; its current UTC offset where the zone database is missing."""
+    user = (input.get("trmnl") or {}).get("user") or {}
+    try:
+        return ZoneInfo(user["time_zone_iana"])
+    except Exception:
+        return timezone(timedelta(seconds=int(user.get("utc_offset") or 0)))
+
+
 def asked_source(input):
     """The source the polling URL asks, by the same rule; "" when the settings are not in the input."""
-    fields = ((input.get("trmnl") or {}).get("plugin_settings") or {}).get("custom_fields_values")
-    if not isinstance(fields, dict):
+    fields = settings(input)
+    if not fields:
         return ""
     source = str(fields.get("data_source") or "auto").lower()
     if source in ("dwd", "open-meteo"):
         return source
-    try:
-        lat, lon = (float(v) for v in str(fields.get("lat_lon") or "").split(","))
-    except ValueError:
+    loc = location(input)
+    if not loc:
         return ""
+    lat, lon = loc
     return "dwd" if 34 <= lat <= 72 and -11 <= lon <= 26 else "open-meteo"
+
+
+def fetch_met(input):
+    """MET Norway's forecast for the location, or None."""
+    loc = location(input)
+    if not loc:
+        return None
+    try:
+        request = Request(MET_URL % loc, headers={"User-Agent": MET_AGENT})
+        with urlopen(request, timeout=MET_TIMEOUT) as response:
+            return json.load(response)
+    except Exception:
+        return None
+
+
+def rows_met(input, zone):
+    """Hourly rows from MET Norway: hourly for ~2.5 days, then one record per 6 hours, spread over its hours with
+    the period's highest and lowest temperature on its first row."""
+    series = []
+    for e in ((input.get("properties") or {}).get("timeseries") or []):
+        try:
+            series.append((datetime.fromisoformat(e["time"].replace("Z", "+00:00")), e.get("data") or {}))
+        except (KeyError, TypeError, ValueError):
+            continue
+    rows = []
+    for i, (t, d) in enumerate(series):
+        period = d.get("next_1_hours") or d.get("next_6_hours")
+        if not period:
+            continue
+        hours = 1 if d.get("next_1_hours") else 6
+        if i + 1 < len(series):
+            hours = max(1, min(hours, int((series[i + 1][0] - t).total_seconds() // 3600)))
+        temp = ((d.get("instant") or {}).get("details") or {}).get("air_temperature")
+        details = period.get("details") or {}
+        temps = [temp]
+        if hours > 1:
+            six = (d.get("next_6_hours") or {}).get("details") or {}
+            temps += [six.get("air_temperature_max"), six.get("air_temperature_min")]
+        amount = details.get("precipitation_amount")
+        prob = details.get("probability_of_precipitation")
+        symbol = (period.get("summary") or {}).get("symbol_code")
+        for h in range(hours):
+            local = (t + timedelta(hours=h)).astimezone(zone)
+            rows.append({
+                "_t": local,
+                "timestamp": local.isoformat(),
+                "temperature": temp if h == 0 else None,
+                "temps": temps if h == 0 else [],
+                "icon": met_icon(symbol, "_night" not in (symbol or "")),
+                "precipitation": None if amount is None else amount / hours,
+                "probs": [] if prob is None else [prob],
+            })
+    now_utc = datetime.now(timezone.utc)
+    timed = [r for r in rows if r["temperature"] is not None]
+    current = min(timed, key=lambda r: abs(r["_t"] - now_utc)) if timed else None
+    now = {"temp": rnd1(current["temperature"]), "icon": current["icon"], "t": current["_t"],
+           "updated": current["_t"].replace(minute=0, second=0, microsecond=0).isoformat()} if current else None
+    return rows, now, ""
+
+
+def last_good(input, zone):
+    """The last forecast without its past days, while it is under LAST_GOOD_FOR old and today and tomorrow remain."""
+    prev = (input.get("trmnl") or {}).get("previous_merge_variables") or {}
+    try:
+        updated = datetime.fromisoformat(prev["updated"])
+        if updated.tzinfo is None or datetime.now(timezone.utc) - updated > LAST_GOOD_FOR:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    today = datetime.now(timezone.utc).astimezone(zone).date().isoformat()
+    days = [d for d in prev.get("days") or [] if isinstance(d, dict) and str(d.get("date")) >= today]
+    if len(days) < 2:
+        return None
+    return {"days": days, "now": prev.get("now") or {"temp": None, "icon": "cloudy"}, "station": prev.get("station") or "",
+            "source": prev.get("source") or "", "updated": prev["updated"]}
+
+
+def no_station(response):
+    """Bright Sky's answer when no DWD station is within reach of the location."""
+    return isinstance(response, dict) and "no sources" in str(response.get("detail") or "").lower()
 
 
 def run(input):
@@ -161,24 +292,37 @@ def run(input):
     else:
         source = "dwd"
         rows, now, station = rows_brightsky(input)
+    reason = ""
     if not rows:
-        source = asked_source(raw)
+        zone = user_zone(raw)
+        met = fetch_met(raw)
+        rows, now, station = rows_met(met, zone) if isinstance(met, dict) else ([], None, "")
+        if rows:
+            source = "met-norway"
+        else:
+            kept = last_good(raw, zone)
+            if kept:
+                return kept
+            source = asked_source(raw)
+            if source == "dwd" and no_station(input):
+                reason = "no-station"
 
     by_date = {}
     for w in rows:
         by_date.setdefault(w["_t"].date(), []).append(w)
 
-    # Full days only (skips the trailing partial day). Start at local today when a week follows it;
-    # otherwise (canned test data that has aged) start at the data's first day.
-    full = sorted(d for d in by_date if len(by_date[d]) >= 12)
+    # Full days only (skips the trailing partial day), and today however much of it is left (MET Norway starts at the
+    # current hour). Start at local today when a week follows it; otherwise (canned test data that has aged) start at
+    # the data's first day.
     today = now["t"].date() if now else None
+    full = sorted(d for d in by_date if len(by_date[d]) >= 12 or d == today)
     ahead = [d for d in full if today and d >= today]
     dates = ahead if len(ahead) >= DAYS else full
 
     days = []
     for d in dates:
         ws = by_date[d]
-        temps = [w["temperature"] for w in ws if w.get("temperature") is not None]
+        temps = [t for w in ws for t in w.get("temps", [w.get("temperature")]) if t is not None]
         probs = [p for w in ws for p in w["probs"]]
         days.append({
             "date": d.isoformat(),
@@ -204,6 +348,7 @@ def run(input):
         },
         "station": station,
         "source": source,
+        "reason": reason,
         # Local time of the current record, e.g. "2026-10-09T10:00:00+02:00".
         "updated": now["updated"] if now else "",
     }

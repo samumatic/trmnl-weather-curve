@@ -27,7 +27,29 @@ RSpec.describe 'Weather Curve layout' do
   def open_meteo_busy = { mocks: { '*' => { status: 429, body: '{"error":true,"reason":"Daily API request limit exceeded"}' } },
                           custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'language' => 'fr' } }
 
+  # Open-Meteo busy, MET Norway's backup instead: no rain, its credit beside a long place name, in French.
+  def met_norway = { mocks: { 'https://api.open-meteo.com/*' => { status: 429, body: '' },
+                              'https://api.met.no/*' => { json: fixture('met-norway.json') } },
+                     custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'language' => 'fr',
+                                      'location_name' => 'Saint-Rémy-de-Provence, Bouches-du-Rhône' } }
+
+  # Both down after midnight: the last forecast kept, its first day dropped, 6 days left.
+  def kept_six_days
+    last = trmnl.transform(mocks: { '*' => { json: fixture('open-meteo.json') } },
+                           custom_fields: { 'lat_lon' => '40.7128,-74.0060' }).data
+    last['updated'] = "#{last['days'][0]['date']}T22:00:00+02:00"
+    { mocks: { '*' => { status: 429, body: '' } }, custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'language' => 'fr' },
+      previous_merge_variables: last, now: Time.parse(last['updated']) + 11 * 3600 }
+  end
+
+  # No DWD station near and MET Norway down: the longest empty text, in French.
+  def no_station = { mocks: { 'https://api.brightsky.dev/*' => { status: 404, json: { 'detail' => 'No sources match your criteria' } },
+                              '*' => { status: 503, body: '' } },
+                     custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'data_source' => 'dwd', 'language' => 'fr' } }
+
   it_behaves_like 'a layout that holds up',
                   'long French labels' => :long_french, 'Fahrenheit and 12-hour times' => :fahrenheit,
-                  'no forecast' => :no_forecast, 'Open-Meteo busy' => :open_meteo_busy
+                  'no forecast' => :no_forecast, 'Open-Meteo busy' => :open_meteo_busy,
+                  'MET Norway backup' => :met_norway, 'last forecast, 6 days' => :kept_six_days,
+                  'no DWD station near' => :no_station
 end

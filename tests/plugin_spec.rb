@@ -149,6 +149,105 @@ RSpec.describe 'Weather Curve (DWD)' do
     end
   end
 
+  # The polled service fails: the transform asks MET Norway instead, which limits each app rather than each IP
+  # address. If that fails too, the last forecast stays up for 12 hours.
+  describe 'backup' do
+    let(:busy) { { status: 429, json: { 'error' => true, 'reason' => 'Minutely API request limit exceeded' } } }
+    let(:no_station) { { status: 404, json: { 'detail' => 'No sources match your criteria' } } }
+    let(:met_norway) { fixture('met-norway.json') }
+    let(:new_york) { { 'lat_lon' => '40.7128,-74.0060' } }
+    let(:mocks) do
+      { 'https://api.open-meteo.com/*' => busy, 'https://api.brightsky.dev/*' => no_station,
+        'https://api.met.no/*' => { json: met_norway } }
+    end
+
+    it 'asks MET Norway when Open-Meteo is busy, naming the app, with at most 4 decimals' do
+      run = trmnl.transform(mocks:, custom_fields: { 'lat_lon' => '40.712776,-74.005974' })
+      expect(run.data['source']).to eq('met-norway')
+      expect(run.data['days'].size).to eq(7)
+      expect(run.data['days'].map { it['high'] }).to all(be_a(Numeric))
+      met = run.requests.find { URI(it[:url]).host == 'api.met.no' }
+      expect(met[:url]).to end_with('/locationforecast/2.0/complete?lat=40.7128&lon=-74.0060')
+      agent = met[:headers].find { |name, _| name.to_s.casecmp?('user-agent') }&.last
+      expect(Array(agent).join).to include('trmnl-weather-curve', 'github.com/samumatic/trmnl-weather-curve')
+    end
+
+    it 'asks MET Norway when Bright Sky has no station near the place' do
+      data = trmnl.transform(mocks:, custom_fields: new_york.merge('data_source' => 'dwd')).data
+      expect([data['source'], data['days'].size]).to eq(['met-norway', 7])
+    end
+
+    it "starts at today in the evening, when MET Norway's forecast holds only its last hours" do
+      met_norway['properties']['timeseries'].shift(10) # From 19:00 UTC, 20:00 in Berlin.
+      days = trmnl.transform(mocks:, custom_fields: new_york, now: Time.utc(2026, 12, 13, 19, 30)).data['days']
+      expect([days.size, days[0]['date']]).to eq([7, '2026-12-13'])
+    end
+
+    it 'does not ask MET Norway when the polled service answers' do
+      hosts = trmnl.transform(mocks: { 'https://api.open-meteo.com/*' => { json: fixture('open-meteo.json') } },
+                              custom_fields: new_york).requests.map { URI(it[:url]).host }
+      expect(hosts).to eq(['api.open-meteo.com'])
+    end
+
+    it 'has no chance of rain outside the Nordics, and uses it where MET Norway has one' do
+      expect(trmnl.transform(mocks:, custom_fields: new_york).data['days'].map { it['rain'] }.uniq).to eq([nil])
+      met_norway['properties']['timeseries'].each do |entry|
+        %w[next_1_hours next_6_hours].each { entry['data'].dig(it, 'details')&.store('probability_of_precipitation', 40.0) }
+      end
+      expect(trmnl.transform(mocks:, custom_fields: new_york).data['days'].map { it['rain'] }.uniq).to eq([40.0])
+    end
+
+    %w[full half_horizontal half_vertical quadrant].each do |view|
+      it "draws the #{view} view with the MET Norway credit and no rain" do
+        screen = trmnl.render(view:, device: 'og_plus', mocks:, custom_fields: new_york)
+        expect(screen).to have_no_problems.and(have_no_leaked_text).and(have_no_overlapping_text)
+        expect(screen.text).to include('MET Norway')
+        expect(screen.text).not_to match(/RAIN|PRECIP|chance of|null|NaN/i)
+      end
+    end
+
+    context 'when MET Norway fails too' do
+      let(:mocks) { { 'https://api.open-meteo.com/*' => busy, 'https://api.brightsky.dev/*' => no_station, '*' => busy } }
+      # The last good forecast: Open-Meteo's New York, updated at 22:00 on its first day in the user's zone (Berlin).
+      let(:last) do
+        data = trmnl.transform(mocks: { '*' => { json: fixture('open-meteo.json') } }, custom_fields: new_york).data
+        data.merge('updated' => "#{data['days'][0]['date']}T22:00:00+02:00")
+      end
+      let(:updated) { Time.parse(last['updated']) }
+
+      def refresh(now) = trmnl.transform(mocks:, custom_fields: new_york, previous_merge_variables: last, now:).data
+
+      it 'keeps the last forecast for 12 hours, without past days' do
+        expect(refresh(updated + 3600)['days']).to eq(last['days'])
+        later = refresh(updated + 11 * 3600)
+        expect(later['days']).to eq(last['days'].drop(1))
+        expect(later.values_at('source', 'updated', 'now')).to eq(last.values_at('source', 'updated', 'now'))
+      end
+
+      it 'says the service is busy once the last forecast is older' do
+        expect(refresh(updated + 13 * 3600).values_at('days', 'source')).to eq([[], 'open-meteo'])
+      end
+
+      it 'draws 6 kept days in every view' do
+        %w[full half_horizontal half_vertical quadrant].each do |view|
+          screen = trmnl.render(view:, device: 'og_plus', mocks:, custom_fields: new_york,
+                                previous_merge_variables: last, now: updated + 11 * 3600)
+          expect(screen).to have_no_problems.and(have_no_leaked_text).and(have_no_overlapping_text)
+        end
+      end
+
+      it 'says when no DWD station is near, in every language' do
+        { 'en' => 'No DWD station near you', 'de' => 'Keine DWD-Station in der Nähe',
+          'fr' => 'Aucune station DWD à proximité' }.each do |language, title|
+          screen = trmnl.render(view: 'full', device: 'og_plus', mocks:,
+                                custom_fields: new_york.merge('data_source' => 'dwd', 'language' => language))
+          expect(screen).to have_no_problems.and(have_no_leaked_text)
+          expect(screen.text).to include(title, 'Data source')
+        end
+      end
+    end
+  end
+
   # Optional UV index (show_uv): Open-Meteo only, so in Europe it is a second, small request.
   describe 'UV index' do
     let(:open_meteo_uv) { fixture('open-meteo-with-uv.json') } # the New York forecast plus daily=uv_index_max
