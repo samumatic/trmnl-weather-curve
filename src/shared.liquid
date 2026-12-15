@@ -1,9 +1,9 @@
 {% assign dwd_fields = trmnl.plugin_settings.custom_fields_values %}
 {% assign dwd_lang = dwd_fields.language | default: "auto" | downcase %}
 {% assign dwd_units = dwd_fields.units | default: "celsius" | downcase %}
-{% if dwd_lang != "de" and dwd_lang != "en" and dwd_lang != "fr" %}
+{% if dwd_lang != "da" and dwd_lang != "de" and dwd_lang != "en" and dwd_lang != "fr" %}
   {% assign dwd_locale = trmnl.user.locale | default: "en" | slice: 0, 2 | downcase %}
-  {% if dwd_locale == "de" or dwd_locale == "fr" %}{% assign dwd_lang = dwd_locale %}{% else %}{% assign dwd_lang = "en" %}{% endif %}
+  {% if dwd_locale == "da" or dwd_locale == "de" or dwd_locale == "fr" %}{% assign dwd_lang = dwd_locale %}{% else %}{% assign dwd_lang = "en" %}{% endif %}
 {% endif %}
 
 {% comment %} No forecast (the polled service and the MET Norway backup both failed): names the service that did not
@@ -39,6 +39,18 @@
     {% assign dwd_empty_text = "Le service météo est en panne ou ne répond pas. Nouvel essai à la prochaine actualisation." %}
   {% endif %}
   {% assign dwd_empty_report = "Signaler un problème : " %}
+{% elsif dwd_lang == "da" %}
+  {% if reason == "no-station" %}
+    {% assign dwd_empty_title = "Ingen DWD-station i nærheden" %}
+    {% assign dwd_empty_text = 'Sæt "Data source" til Open-Meteo.' %}
+  {% elsif source == "open-meteo" %}
+    {% assign dwd_empty_title = "Open-Meteo har travlt" %}
+    {% assign dwd_empty_text = "For mange forespørgsler fra TRMNL-enheder eller et nedbrud. Nyt forsøg ved næste opdatering." %}
+  {% else %}
+    {% if dwd_provider == "" %}{% assign dwd_empty_title = "Ingen prognose fra vejrtjenesten" %}{% else %}{% assign dwd_empty_title = "Ingen prognose fra " | append: dwd_provider %}{% endif %}
+    {% assign dwd_empty_text = "Vejrtjenesten er nede eller svarer ikke. Nyt forsøg ved næste opdatering." %}
+  {% endif %}
+  {% assign dwd_empty_report = "Rapportér et problem: " %}
 {% else %}
   {% if reason == "no-station" %}
     {% assign dwd_empty_title = "No DWD station near you" %}
@@ -152,6 +164,19 @@
 
     // ---- Language & units --------------------------------------------------------------------
     var I18N = {
+      da: {
+        days: ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn'],
+        daysLong: ['Mandag', 'Tirsdag', 'Onsdag', 'Torsdag', 'Fredag', 'Lørdag', 'Søndag'],
+        months: ['januar', 'februar', 'marts', 'april', 'maj', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'december'],
+        monthsShort: ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'],
+        dateLong: function (d) { return this.daysLong[d.weekday] + ' ' + d.day + '. ' + this.months[d.month - 1]; },
+        dateShort: function (d) { return this.days[d.weekday] + ' ' + d.day + '. ' + this.monthsShort[d.month - 1]; },
+        high: 'HØJEST', low: 'LAVEST', rain: 'NEDBØR', tomorrow: 'I MORGEN', legend: '100 % risiko for nedbør',
+        updated: 'Opdateret', title: 'Weather Curve',
+        cond: { 'clear-day': 'Solrigt', 'clear-night': 'Klart', 'partly-cloudy-day': 'Delvist skyet',
+          'partly-cloudy-night': 'Delvist skyet', 'partly-cloudy-rain': 'Byger', 'cloudy': 'Skyet', 'fog': 'Tåge',
+          'wind': 'Blæsende', 'rain': 'Regn', 'sleet': 'Slud', 'snow': 'Sne', 'hail': 'Hagl', 'thunderstorm': 'Torden' }
+      },
       de: {
         days: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
         daysLong: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
