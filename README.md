@@ -18,7 +18,7 @@ A 7-day weather forecast for [TRMNL](https://trmnl.com) e-paper displays: one te
 
 - 7-day temperature curve with daily highs and lows, weather icons and chance of precipitation
 - Current temperature, today's high/low/rain and an outlook for tomorrow
-- German, English or French labels (or follow the TRMNL account language)
+- Danish, German, English or French labels (or follow the TRMNL account language)
 - Celsius or Fahrenheit (Fahrenheit also switches to a 12-hour clock)
 - Optional UV index for today, from Open-Meteo; off by default
 - Optional plugin name in the footer; on by default, turn it off for a cleaner mashup

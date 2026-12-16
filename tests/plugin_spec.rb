@@ -91,6 +91,15 @@ RSpec.describe 'Weather Curve (DWD)' do
     end
   end
 
+  # Language "Auto" follows the TRMNL account; a language without a translation gets English.
+  it 'follows the account language' do
+    { 'da' => 'HØJEST', 'de' => 'HOCH', 'fr' => 'MAX', 'sv' => 'HIGH' }.each do |locale, label|
+      screen = trmnl.render(view: 'full', device: 'og_plus', mocks:, variables: { 'trmnl' => { 'user' => { 'locale' => locale } } },
+                            custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => 'auto' })
+      expect(screen.text).to include(label)
+    end
+  end
+
   # New York on Open-Meteo: every view, both source labels, the 7-day curve.
   context 'with Open-Meteo (New York)' do
     let(:custom_fields) { { 'lat_lon' => '40.7128,-74.0060' } }
@@ -141,7 +150,7 @@ RSpec.describe 'Weather Curve (DWD)' do
 
     it 'names the DWD when Bright Sky is down, in every language' do
       { 'en' => 'No forecast from Bright Sky (DWD)', 'de' => 'Keine Vorhersage von Bright Sky (DWD)',
-        'fr' => 'Aucune prévision de Bright Sky (DWD)' }.each do |language, title|
+        'fr' => 'Aucune prévision de Bright Sky (DWD)', 'da' => 'Ingen prognose fra Bright Sky (DWD)' }.each do |language, title|
         screen = trmnl.render(view: 'full', device: 'og_plus', mocks: { '*' => { status: 503, body: '' } },
                               custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => language })
         expect(screen.text).to include(title)
@@ -197,9 +206,10 @@ RSpec.describe 'Weather Curve (DWD)' do
       expect(trmnl.transform(mocks:, custom_fields: new_york).data['days'].map { it['rain'] }.uniq).to eq([40.0])
     end
 
+    # At a dry hour of the fixture: the condition "Rain" would look like a rain label.
     %w[full half_horizontal half_vertical quadrant].each do |view|
       it "draws the #{view} view with the MET Norway credit and no rain" do
-        screen = trmnl.render(view:, device: 'og_plus', mocks:, custom_fields: new_york)
+        screen = trmnl.render(view:, device: 'og_plus', mocks:, custom_fields: new_york, now: Time.utc(2026, 12, 13, 9, 30))
         expect(screen).to have_no_problems.and(have_no_leaked_text).and(have_no_overlapping_text)
         expect(screen.text).to include('MET Norway')
         expect(screen.text).not_to match(/RAIN|PRECIP|chance of|null|NaN/i)
@@ -238,7 +248,7 @@ RSpec.describe 'Weather Curve (DWD)' do
 
       it 'says when no DWD station is near, in every language' do
         { 'en' => 'No DWD station near you', 'de' => 'Keine DWD-Station in der Nähe',
-          'fr' => 'Aucune station DWD à proximité' }.each do |language, title|
+          'fr' => 'Aucune station DWD à proximité', 'da' => 'Ingen DWD-station i nærheden' }.each do |language, title|
           screen = trmnl.render(view: 'full', device: 'og_plus', mocks:,
                                 custom_fields: new_york.merge('data_source' => 'dwd', 'language' => language))
           expect(screen).to have_no_problems.and(have_no_leaked_text)
@@ -328,7 +338,7 @@ RSpec.describe 'Weather Curve (DWD)' do
     end
 
     it 'shows UV in the designs with a stats block, in every language' do
-      %w[en de fr].each do |language|
+      %w[en de fr da].each do |language|
         fields = berlin.merge('show_uv' => 'true', 'language' => language)
         %w[full half_vertical quadrant].each do |view|
           expect(trmnl.render(view:, device: 'og_plus', mocks: uv_mocks, custom_fields: fields).text).to match(/UV\d/)
