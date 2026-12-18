@@ -64,6 +64,14 @@ custom_fields:
   description-fr: Affiche l'indice UV du jour.
   description-da: Viser dagens UV-indeks.
   default: false
+- keyname: show_dates
+  field_type: boolean
+  name: Dates
+  description: Shows the date under each weekday.
+  description-de: Zeigt das Datum unter jedem Wochentag.
+  description-fr: Affiche la date sous chaque jour de la semaine.
+  description-da: Viser datoen under hver ugedag.
+  default: false
 - keyname: show_name
   field_type: boolean
   name: Plugin name

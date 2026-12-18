@@ -26,6 +26,11 @@ RSpec.describe 'Weather Curve layout' do
   # Fahrenheit and 12-hour times from Open-Meteo, with the UV index and a long place name.
   def fahrenheit = { mocks:, custom_fields: { 'lat_lon' => '40.7128,-74.0060', 'language' => 'en', 'units' => 'fahrenheit',
                                               'show_uv' => 'true', 'location_name' => 'Lake Havasu City, Arizona' } }
+  # Dates under the weekdays: month first (Fahrenheit, US) and the German day-first dots.
+  def dates_us = fahrenheit.tap { it[:custom_fields]['show_dates'] = 'true' }
+  def dates_german = { mocks:, custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => 'de', 'show_uv' => 'true',
+                                                'show_dates' => 'true' } }
+
   # The weather service down: the empty state, in German.
   def no_forecast = { mocks: { '*' => { status: 500, body: '' } },
                       custom_fields: { 'lat_lon' => '52.5200,13.4050', 'language' => 'de' } }
@@ -63,5 +68,6 @@ RSpec.describe 'Weather Curve layout' do
                   'no forecast' => :no_forecast, 'Open-Meteo busy' => :open_meteo_busy,
                   'MET Norway backup' => :met_norway, 'last forecast, 6 days' => :kept_six_days,
                   'no DWD station near' => :no_station, 'Danish' => :danish,
-                  'Open-Meteo busy, Danish' => :open_meteo_busy_danish
+                  'Open-Meteo busy, Danish' => :open_meteo_busy_danish,
+                  'dates, Fahrenheit' => :dates_us, 'dates, German' => :dates_german
 end

@@ -94,6 +94,7 @@
     lang: {{ dwd_lang | json }},
     fahrenheit: {% if dwd_units == "fahrenheit" %}true{% else %}false{% endif %},
     uv: {% if dwd_fields.show_uv == "true" %}true{% else %}false{% endif %},
+    dates: {% if dwd_fields.show_dates == "true" %}true{% else %}false{% endif %},
     // On unless explicitly turned off, so existing installs keep the name.
     showName: {% if dwd_fields.show_name == "false" %}false{% else %}true{% endif %},
     name: {{ dwd_fields.location_name | strip | json }}
@@ -227,10 +228,16 @@
       var clock = !hm ? '' : !C.fahrenheit ? hm : ((h % 12) || 12) + hm.substr(2) + (h < 12 ? ' AM' : ' PM');
       var first = D.days[0];
       var credit = { 'open-meteo': 'Open-Meteo', 'met-norway': 'MET Norway' }[D.source] || '';
+      // Numeric date under the weekday (setting "Dates"): month first with Fahrenheit (US), else day first.
+      var numDate = function (d) {
+        if (C.lang === 'de' || C.lang === 'da') return d.day + '.' + d.month + '.';
+        return C.lang === 'en' && C.fahrenheit ? d.month + '/' + d.day : d.day + '/' + d.month;
+      };
       V = {
         t: t,
         days: D.days.map(function (d) {
-          return { label: t.days[d.weekday], high: temp(d.high), low: temp(d.low), rain: d.rain, icon: d.icon, uv: d.uv };
+          return { label: t.days[d.weekday], date: C.dates ? numDate(d) : '', high: temp(d.high), low: temp(d.low),
+            rain: d.rain, icon: d.icon, uv: d.uv };
         }),
         now: { temp: temp(D.now.temp), icon: D.now.icon, text: t.cond[D.now.icon] || '' },
         station: C.name || D.station || credit,
@@ -242,6 +249,8 @@
         updated: t.updated + ' ' + clock,
         // Opt-in UV index (Open-Meteo only); shown for today whenever it is known.
         uvOn: !!C.uv,
+        // Opt-in date under each weekday; off keeps every design as it was.
+        dates: !!C.dates,
         // Plugin name in the footer (setting "Plugin name"); off leaves only the credit and the update time.
         showName: C.showName !== false,
         hasRain: D.days.some(function (d) { return d.rain != null; })
@@ -438,6 +447,7 @@
           var pw = Math.max(g.pillW, label.getComputedTextLength() + g.pillH * 0.6);
           svg.insertBefore(rect(svg, x - pw / 2, g.pillY, pw, g.pillH, { rx: g.pillH / 2 }), label);
         }
+        if (d.date) txt(svg, x, g.dayY + g.dateDy, d.date, { size: g.dateSize, weight: 500, anchor: 'middle' });
       });
     }
 
@@ -455,7 +465,9 @@
       var bx = function (v) { return 204 + (v - lo) * 132 / ((hi - lo) || 1); };
       rows.forEach(function (d, i) {
         var b = y0 + pitch * i;
-        txt(svg, 24, b, d.label, { size: 15, weight: 600 });
+        // With a date, weekday and date are stacked around the row's middle (b - 6).
+        txt(svg, 24, d.date ? b - 7 : b, d.label, { size: 15, weight: 600 });
+        if (d.date) txt(svg, 24, b + 6, d.date, { size: 11, weight: 500 });
         icon(svg, d.icon, 77, b - 6, 0.86, 1.75);
         if (hasRain(d)) {
           drop(svg, 114.5, b - 5.5, 9.6, d.rain >= 50);
@@ -487,7 +499,8 @@
     var DESIGNS = {
       // 800 x 480 and taller (TRMNL X); wider (W > 800) gives the extra width to the chart.
       full: function (svg, H, W) {
-        var D = V, t = D.days[0], m = D.days[1], e = H - 480, r = (W || 800) - 24;
+        // dd: room for the dates under the weekdays, taken from the chart.
+        var D = V, t = D.days[0], m = D.days[1], e = H - 480, r = (W || 800) - 24, dd = D.dates ? 12 : 0;
         fit(txt(svg, 24, 43, D.station, { size: 20, weight: 600 }), 232);
         txt(svg, 24, 64, D.dateLong, { size: 14 });
         bigTemp(svg, 24, 178, 112, 191);
@@ -504,21 +517,23 @@
             drop(svg, 256 - pct.getComputedTextLength() - 6.5 - 4.15, 389.35 + e, 11.3, m.rain >= 50);
           }
         }
-        chart(svg, D.days, { x0: 296, x1: r, gridTop: 48, base: 382 + e, rainTop: 322 + e * 0.75, yMax: 88,
-          yMin: 286 + e * 0.75, legend: true, hiW: 2.5, loW: 1.5, hiR: 4.5, hiRW: 2, loR: 3.3, hiOff: -12, loOff: 24,
-          hiSize: 17, loSize: 15, iconK: 1, iconSW: 2, dayY: 409 + e, daySize: 15, pillW: 34, pillH: 24, pillY: 392 + e });
+        chart(svg, D.days, { x0: 296, x1: r, gridTop: 48, base: 382 + e - dd, rainTop: 322 + e * 0.75 - dd, yMax: 88,
+          yMin: 286 + e * 0.75 - dd, legend: true, hiW: 2.5, loW: 1.5, hiR: 4.5, hiRW: 2, loR: 3.3, hiOff: -12, loOff: 24,
+          hiSize: 17, loSize: 15, iconK: 1, iconSW: 2, dayY: 409 + e - dd, daySize: 15, pillW: 34, pillH: 24,
+          pillY: 392 + e - dd, dateDy: 18, dateSize: 12 });
         footer(svg, 24, r, 436 + e, 458 + e, 13);
       },
 
       // 400 x 520 to TALL: today on top, the 7-day curve below (full view in portrait).
       // The curve spans at most 420; taller screens give the rest to the rain area and headroom.
       portrait: function (svg, H) {
-        var base = H - 86, extra = Math.max(0, base - 78 - 262 - 420) / 2;
+        var base = H - 86 - (V.dates ? 14 : 0), extra = Math.max(0, base - 78 - 262 - 420) / 2;
         todayBlock(svg);
         chart(svg, V.days, { x0: 24, x1: 376, gridTop: 222, base: base, rainTop: base - 40 - extra, yMax: 262 + extra,
           yMin: base - 78 - extra, maxScale: 22,
           legend: false, hiW: 2, loW: 1.5, hiR: 3.5, hiRW: 1.75, loR: 2.6, hiOff: -10, loOff: 19, hiSize: 15, loSize: 13,
-          iconK: 0.8, iconSW: 1.6, dayY: base + 25, daySize: 13, pillW: 30, pillH: 20, pillY: base + 10 });
+          iconK: 0.8, iconSW: 1.6, dayY: base + 25, daySize: 13, pillW: 30, pillH: 20, pillY: base + 10, dateDy: 16,
+          dateSize: 11 });
         footer(svg, 24, 376, H - 42, H - 21, 12);
       },
 
@@ -540,12 +555,13 @@
         el(svg, 'path', { d: monotone(withEnds(highs.map(tx)), true), fill: 'none', stroke: INK, 'stroke-width': 2.5 });
         el(svg, 'path', { d: monotone(withEnds(lows.map(tx)), true), fill: 'none', stroke: INK, 'stroke-width': 1.5 });
         days.forEach(function (d, i) {
-          var y = cy(i), b = y + 5, xh = tx(d.high), xl = tx(d.low);
-          var label = txt(svg, 40, b, d.label, { size: 15, weight: 600, anchor: 'middle', fill: i === 0 ? PAPER : INK });
+          var y = cy(i), b = y + 5, xh = tx(d.high), xl = tx(d.low), up = d.date ? 8 : 0;
+          var label = txt(svg, 40, b - up, d.label, { size: 15, weight: 600, anchor: 'middle', fill: i === 0 ? PAPER : INK });
           if (i === 0) {
             var pw = Math.max(34, label.getComputedTextLength() + 14);
-            svg.insertBefore(rect(svg, 40 - pw / 2, y - 11, pw, 22, { rx: 11 }), label);
+            svg.insertBefore(rect(svg, 40 - pw / 2, y - 11 - up, pw, 22, { rx: 11 }), label);
           }
+          if (d.date) txt(svg, 40, y + 16, d.date, { size: 12, weight: 500, anchor: 'middle' });
           icon(svg, d.icon, 82, y - 1, 0.9, 1.8);
           if (hasRain(d)) {
             drop(svg, 116.5, y - 0.5, 9.6, d.rain >= 50);
@@ -569,17 +585,17 @@
 
       // 800 x 240 and taller: today on the left, compact curve on the right
       wide: function (svg, H) {
-        var D = V, e = H - 240;
+        var D = V, e = H - 240, dd = D.dates ? 10 : 0;
         fit(txt(svg, 24, 40, D.station, { size: 18, weight: 600 }), 248);
         txt(svg, 24, 60, D.dateShort, { size: 14 });
         bigTemp(svg, 24, 150 + e / 2, 80, 196);
         icon(svg, D.now.icon, 222, 112 + e / 2, 1.5, 2.5);
         txt(svg, 24, 182 + e / 2, D.now.text, { size: 16, weight: 500 });
         txt(svg, 24, 214 + e, D.updated + (D.credit ? ' · ' + D.credit : ''), { size: 12, weight: 500 });
-        chart(svg, D.days, { x0: 296, x1: 776, gridTop: 40, base: 184 + e, rainTop: 160 + e * 0.75, yMax: 68,
-          yMin: 128 + e * 0.75, legend: false, iconY: 24, hiW: 2, loW: 1.5, hiR: 3.5, hiRW: 1.75, loR: 2.6, hiOff: -9,
-          loOff: 18, hiSize: 14, loSize: 12, iconK: 0.75, iconSW: 1.6, dayY: 211 + e, daySize: 14, pillW: 30, pillH: 21,
-          pillY: 196 + e });
+        chart(svg, D.days, { x0: 296, x1: 776, gridTop: 40, base: 184 + e - dd, rainTop: 160 + e * 0.75 - dd, yMax: 68,
+          yMin: 128 + e * 0.75 - dd, legend: false, iconY: 24, hiW: 2, loW: 1.5, hiR: 3.5, hiRW: 1.75, loR: 2.6, hiOff: -9,
+          loOff: 18, hiSize: 14, loSize: 12, iconK: 0.75, iconSW: 1.6, dayY: 211 + e - dd, daySize: 14, pillW: 30,
+          pillH: 21, pillY: 196 + e - dd, dateDy: 15, dateSize: 11 });
       },
 
       // 400 x 240 and taller: today only
